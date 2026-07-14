@@ -1,0 +1,41 @@
+import { Router } from 'express';
+import { db } from '../db.js';
+import { requireAuth, requireRole } from '../auth.js';
+import { todayStr, timeStr } from '../util.js';
+
+export const visitsRouter = Router();
+visitsRouter.use(requireAuth, requireRole('field'));
+
+const CUST_TYPES = ['ผู้กู้', 'ผู้ค้ำประกัน', 'ผู้อ้างอิง'];
+const MET_TYPES = ['ผู้กู้', 'ผู้ค้ำประกัน', 'ผู้อ้างอิง', 'ไม่เจอใคร'];
+
+visitsRouter.post('/', (req, res) => {
+  const { contract, custType, met, payResult, amount, note, mileage, lat, lng, accuracy, docPhoto, extraPhoto, tripId } = req.body || {};
+
+  if (!contract || !contract.trim()) return res.status(400).json({ error: 'missing_contract' });
+  if (!CUST_TYPES.includes(custType)) return res.status(400).json({ error: 'invalid_cust_type' });
+  if (!MET_TYPES.includes(met)) return res.status(400).json({ error: 'invalid_met' });
+  if (!['ชำระ', 'ไม่ชำระ'].includes(payResult)) return res.status(400).json({ error: 'invalid_pay_result' });
+  if (payResult === 'ชำระ' && !(Number(amount) > 0)) return res.status(400).json({ error: 'missing_amount' });
+
+  const now = new Date();
+  const info = db.prepare(`
+    INSERT INTO visits (user_id, trip_id, visit_date, contract, cust_type, met, pay_result, amount, note, mileage, lat, lng, accuracy, doc_photo, extra_photo, visit_time)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    req.user.id, tripId ?? null, todayStr(), contract.trim(), custType, met, payResult,
+    payResult === 'ชำระ' ? Number(amount) : null, note ?? null, Number.isFinite(mileage) ? Math.round(mileage) : null,
+    lat ?? null, lng ?? null, accuracy ?? null, docPhoto ?? null, extraPhoto ?? null, timeStr(now)
+  );
+
+  const visit = db.prepare('SELECT * FROM visits WHERE id = ?').get(info.lastInsertRowid);
+  res.status(201).json({ visit });
+});
+
+visitsRouter.get('/mine', (req, res) => {
+  const date = req.query.date === 'all' ? null : (req.query.date && req.query.date !== 'today' ? req.query.date : todayStr());
+  const rows = date
+    ? db.prepare('SELECT * FROM visits WHERE user_id = ? AND visit_date = ? ORDER BY id DESC').all(req.user.id, date)
+    : db.prepare('SELECT * FROM visits WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  res.json({ visits: rows });
+});

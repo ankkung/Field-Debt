@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { getCurrentPosition } from '../useGeolocation.js';
+import CameraCapture from '../components/CameraCapture.jsx';
+import Spinner from '../components/Spinner.jsx';
+
+function nowLabel() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} น.`;
+}
+
+export default function Trip({ mode, tripId, onBack, onDone }) {
+  const [phase, setPhase] = useState('idle'); // idle | loading | done
+  const [mileage, setMileage] = useState('');
+  const [ocrAuto, setOcrAuto] = useState(false);
+  const [ocrNote, setOcrNote] = useState('');
+  const [photoFilename, setPhotoFilename] = useState(null);
+  const [photoUrl, setPhotoUrl] = useState(null);
+  const [gps, setGps] = useState(null);
+  const [gpsError, setGpsError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const objectUrlRef = useRef(null);
+
+  useEffect(() => () => { if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current); }, []);
+
+  async function handleCapture(file) {
+    setPhase('loading');
+    setOcrNote('');
+    objectUrlRef.current = URL.createObjectURL(file);
+    setPhotoUrl(objectUrlRef.current);
+
+    getCurrentPosition().then(setGps).catch((err) => setGpsError(err.message || 'ไม่สามารถระบุตำแหน่งได้'));
+
+    try {
+      const result = await api.ocrOdometer(file);
+      setPhotoFilename(result.photo);
+      if (result.ok && result.mileage != null) {
+        setMileage(String(result.mileage));
+        setOcrAuto(true);
+      } else {
+        setMileage('');
+        setOcrAuto(false);
+        setOcrNote('ไม่สามารถอ่านค่าอัตโนมัติได้ — กรุณากรอกเลขไมล์เอง');
+      }
+    } catch {
+      setMileage('');
+      setOcrAuto(false);
+      setOcrNote('เกิดข้อผิดพลาดขณะอ่านค่า — กรุณากรอกเลขไมล์เอง');
+    } finally {
+      setPhase('done');
+    }
+  }
+
+  function reset() {
+    setPhase('idle'); setMileage(''); setOcrAuto(false); setOcrNote('');
+    setPhotoFilename(null); setPhotoUrl(null); setGps(null); setGpsError('');
+  }
+
+  async function confirm() {
+    const val = Number(mileage);
+    if (!Number.isFinite(val) || val <= 0) { setOcrNote('กรุณากรอกเลขไมล์ให้ถูกต้อง'); return; }
+    setSubmitting(true);
+    try {
+      const payload = { mileage: val, lat: gps?.lat, lng: gps?.lng, accuracy: gps?.accuracy, photo: photoFilename };
+      const { trip } = mode === 'start' ? await api.tripStart(payload) : await api.tripEnd(tripId, payload);
+      onDone(trip, mode === 'start' ? 'tripStart' : 'tripEnd');
+    } catch (err) {
+      setOcrNote(err.data?.error === 'trip_already_started' ? 'มีการเริ่มงานวันนี้ไปแล้ว' : 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const title = mode === 'start' ? 'ถ่ายเลขไมล์ก่อนออก' : 'ถ่ายเลขไมล์กลับถึงบ้าน';
+  const sub = mode === 'start' ? 'บันทึกก่อนออกจากบ้าน' : 'บันทึกหลังลงพื้นที่เสร็จ';
+  const hint = mode === 'start'
+    ? 'ถ่ายเลขไมล์รถก่อนออกจากบ้านทุกครั้ง เพื่อคำนวณระยะทางปฏิบัติงาน'
+    : 'ถ่ายเลขไมล์อีกครั้งเมื่อกลับถึงบ้าน ระบบจะคำนวณระยะทางรวมให้อัตโนมัติ';
+
+  return (
+    <div style={{ padding: '14px 18px 40px', animation: 'fcp-rise .25s ease' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+        <button onClick={onBack} className="fcp-tap" style={{ width: 38, height: 38, borderRadius: 11, border: '1px solid var(--ink-200)', background: '#fff', fontSize: 17, cursor: 'pointer' }}>←</button>
+        <div>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 19 }}>{title}</div>
+          <div style={{ fontSize: 12, color: 'var(--ink-500)' }}>{sub}</div>
+        </div>
+      </div>
+
+      <div style={{ background: 'var(--kbao-green-50)', border: '1px solid var(--kbao-green-200)', borderRadius: 14, padding: '12px 14px', margin: '16px 0', fontSize: 13, color: 'var(--kbao-green-700)', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+        <span style={{ fontSize: 16 }}>💡</span><span>{hint}</span>
+      </div>
+
+      {phase === 'idle' && (
+        <CameraCapture icon="📷" hint="จัดให้เลขไมล์อยู่ในกรอบ" buttonLabel="📸 ถ่ายรูปเลขไมล์" height={280} onCapture={handleCapture} />
+      )}
+
+      {phase === 'loading' && <Spinner height={280} text="ระบบกำลังอ่านเลขไมล์…" />}
+
+      {phase === 'done' && (
+        <div style={{ animation: 'fcp-rise .25s ease' }}>
+          <div style={{ borderRadius: 18, overflow: 'hidden', background: '#0F1A14', height: 150, position: 'relative', display: 'grid', placeItems: 'center', backgroundImage: photoUrl ? `url(${photoUrl})` : undefined, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+            {!photoUrl && <div style={{ color: 'rgba(255,255,255,.5)', fontSize: 13 }}>🚗 รูปหน้าปัดเลขไมล์</div>}
+          </div>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 18, boxShadow: 'var(--shadow-soft)', marginTop: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <span style={{ background: ocrAuto ? 'var(--kbao-green-100)' : 'var(--ink-100)', color: ocrAuto ? 'var(--kbao-green-700)' : 'var(--ink-500)', fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999 }}>
+                {ocrAuto ? '✓ อ่านค่าอัตโนมัติ' : '✎ กรอกเอง'}
+              </span>
+            </div>
+            <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>เลขไมล์ (กม.)</label>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid var(--ink-200)', borderRadius: 12, padding: '4px 14px', marginTop: 6 }}>
+              <input
+                value={mileage}
+                onChange={(e) => setMileage(e.target.value.replace(/[^0-9]/g, ''))}
+                inputMode="numeric"
+                placeholder="0"
+                style={{ border: 'none', outline: 'none', width: '100%', fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 22, color: 'var(--kbao-green)', padding: '8px 0' }}
+              />
+            </div>
+            {ocrNote && <div style={{ fontSize: 12, color: 'var(--kbao-red)', marginTop: 8 }}>{ocrNote}</div>}
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14, fontSize: 12, color: 'var(--ink-500)' }}>
+              <span>🕐 {nowLabel()}</span>
+              <span>{gps ? `📍 GPS บันทึกแล้ว ±${Math.round(gps.accuracy)}ม.` : (gpsError ? '⚠️ ไม่พบตำแหน่ง GPS' : '📍 กำลังบันทึกตำแหน่ง…')}</span>
+            </div>
+          </div>
+          <button onClick={confirm} disabled={submitting} className="fcp-tap" style={{ width: '100%', marginTop: 16, background: 'var(--kbao-green)', color: '#fff', border: 'none', borderRadius: 14, padding: 16, fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 16, cursor: 'pointer', boxShadow: 'var(--shadow-lift)', opacity: submitting ? .7 : 1 }}>
+            {submitting ? 'กำลังบันทึก…' : (mode === 'start' ? '✓ ยืนยัน · เริ่มปฏิบัติงาน' : '✓ ยืนยัน · จบงานวันนี้')}
+          </button>
+          <button onClick={reset} className="fcp-tap" style={{ width: '100%', marginTop: 8, background: 'transparent', color: 'var(--ink-500)', border: 'none', padding: 10, fontFamily: 'var(--font-th-desktop)', fontSize: 14, cursor: 'pointer' }}>ถ่ายใหม่</button>
+        </div>
+      )}
+    </div>
+  );
+}

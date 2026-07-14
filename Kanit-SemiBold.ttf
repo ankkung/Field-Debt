@@ -1,0 +1,67 @@
+export const green = '#0B8041';
+export const green700 = '#0A6E38';
+export const green400 = '#5BB783';
+export const green100 = '#E4F3EB';
+export const red = '#E1252B';
+export const redSoft = '#FBE7E7';
+export const warning = '#C98A14';
+export const warningSoft = '#FCEFD5';
+export const info = '#1F6FB2';
+export const infoSoft = '#E2EEF8';
+export const ink500 = '#5C6B63';
+export const ink400 = '#8A968F';
+
+export function pillStyle(active) {
+  return active
+    ? { flex: 1, background: '#fff', color: green700, border: 'none', borderRadius: 9, padding: '8px 4px', fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 11, cursor: 'pointer', boxShadow: 'var(--shadow-soft)' }
+    : { flex: 1, background: 'transparent', color: ink500, border: 'none', borderRadius: 9, padding: '8px 4px', fontFamily: 'var(--font-th-desktop)', fontWeight: 600, fontSize: 11, cursor: 'pointer' };
+}
+
+export function roleBtnStyle(active) {
+  return active
+    ? { background: green, color: '#fff', border: 'none', borderRadius: 999, padding: '8px 18px', fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }
+    : { background: '#fff', color: ink500, border: '1px solid var(--ink-200)', borderRadius: 999, padding: '8px 18px', fontFamily: 'var(--font-th-desktop)', fontWeight: 600, fontSize: 13, cursor: 'pointer' };
+}
+
+export function navBtnStyle(active) {
+  return { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: active ? green700 : ink400, fontFamily: 'var(--font-th-desktop)', fontWeight: active ? 700 : 400 };
+}
+
+export function badgeStyle(bg, fg) {
+  return { background: bg, color: fg, fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 999 };
+}
+
+export function statusPillStyle(bg, fg) {
+  return { background: bg, color: fg, fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 999 };
+}
+
+export function resultBadge(resultText) {
+  if (resultText.includes('ไม่ชำระ')) return statusPillStyle(redSoft, red);
+  if (resultText.includes('ชำระ')) return statusPillStyle(green100, green700);
+  return statusPillStyle('var(--ink-100)', ink500);
+}
+
+export function typeBadge(custType) {
+  if (custType === 'ผู้กู้') return badgeStyle(green100, green700);
+  if (custType === 'ผู้ค้ำประกัน') return badgeStyle(infoSoft, info);
+  return badgeStyle(warningSoft, warning);
+}
+
+export function typePillStyle(active) {
+  return active
+    ? { flex: 1, textAlign: 'center', background: green, color: '#fff', border: 'none', borderRadius: 11, padding: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }
+    : { flex: 1, textAlign: 'center', background: 'var(--ink-50)', color: ink500, border: '1px solid var(--ink-200)', borderRadius: 11, padding: 10, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' };
+}
+
+export function payPillStyle(active, kind) {
+  return active
+    ? { flex: 1, textAlign: 'center', background: kind === 'paid' ? green : red, color: '#fff', border: 'none', borderRadius: 11, padding: 10, fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }
+    : { flex: 1, textAlign: 'center', background: 'var(--ink-50)', color: ink500, border: '1px solid var(--ink-200)', borderRadius: 11, padding: 10, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' };
+}
+
+export function rankStyle(rank) {
+  if (rank === 1) return { background: green, color: '#fff' };
+  if (rank === 2) return { background: 'var(--kbao-green-200)', color: green700 };
+  if (rank === 3) return { background: warningSoft, color: warning };
+  return { background: 'var(--ink-100)', color: ink500 };
+}

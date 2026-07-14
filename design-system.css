@@ -1,0 +1,11 @@
+export default function Spinner({ height = 280, text, sub }) {
+  return (
+    <div style={{ borderRadius: 18, background: '#fff', height, boxShadow: 'var(--shadow-soft)', display: 'grid', placeItems: 'center' }}>
+      <div style={{ textAlign: 'center' }}>
+        <div style={{ width: 52, height: 52, border: '5px solid var(--kbao-green-100)', borderTopColor: 'var(--kbao-green)', borderRadius: '50%', margin: '0 auto', animation: 'fcp-spin .8s linear infinite' }} />
+        <div style={{ fontSize: 14, color: 'var(--ink-500)', marginTop: 16 }}>{text}</div>
+        {sub && <div style={{ fontSize: 11, color: 'var(--ink-400)', marginTop: 4 }}>{sub}</div>}
+      </div>
+    </div>
+  );
+}

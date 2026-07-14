@@ -1,0 +1,31 @@
+import { resultBadge } from '../design/tokens.js';
+
+export default function History({ entries }) {
+  return (
+    <div style={{ padding: '16px 18px 100px', animation: 'fcp-rise .25s ease' }}>
+      <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 20, marginBottom: 4 }}>ประวัติการลงพื้นที่</div>
+      <div style={{ fontSize: 13, color: 'var(--ink-500)', marginBottom: 16 }}>วันนี้ · {entries.length} รายการ</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {entries.map((h) => (
+          <div key={h.id} style={{ background: '#fff', borderRadius: 14, padding: 14, boxShadow: 'var(--shadow-soft)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 15 }}>{h.contract}</div>
+                <div style={{ fontSize: 11, color: 'var(--ink-500)' }}>{h.custType} · พบ {h.met}</div>
+              </div>
+              <span style={resultBadge(h.result)}>{h.result}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 16, marginTop: 10, fontSize: 12, color: 'var(--ink-500)' }}>
+              <span>🕐 {h.time}</span>
+              <span>📍 {h.lat != null ? `${h.lat.toFixed(3)}, ${h.lng.toFixed(3)}` : '—'}</span>
+              <span>🚗 {h.mileage != null ? `${h.mileage.toLocaleString('en-US')} กม.` : '—'}</span>
+            </div>
+          </div>
+        ))}
+        {entries.length === 0 && (
+          <div style={{ textAlign: 'center', padding: '22px 16px', color: 'var(--ink-400)', fontSize: 13 }}>ยังไม่มีรายการวันนี้</div>
+        )}
+      </div>
+    </div>
+  );
+}

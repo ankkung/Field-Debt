@@ -1,0 +1,45 @@
+import { AuthProvider, useAuth } from './AuthContext.jsx';
+import PhoneFrame from './components/PhoneFrame.jsx';
+import Login from './screens/Login.jsx';
+import FieldApp from './FieldApp.jsx';
+import ExecDashboard from './ExecDashboard.jsx';
+
+function Shell() {
+  const { user, loading, login, logout } = useAuth();
+
+  if (loading) {
+    return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-400)' }}>กำลังโหลด…</div>;
+  }
+
+  if (!user) {
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--ink-50)', fontFamily: 'var(--font-th-desktop)', color: 'var(--ink-900)' }}>
+        <PhoneFrame statusColor="#fff">
+          <Login onLogin={login} />
+        </PhoneFrame>
+      </div>
+    );
+  }
+
+  if (user.role === 'exec') {
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--ink-50)', fontFamily: 'var(--font-th-desktop)', color: 'var(--ink-900)' }}>
+        <ExecDashboard user={user} onLogout={logout} />
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--ink-50)', fontFamily: 'var(--font-th-desktop)', color: 'var(--ink-900)' }}>
+      <FieldApp user={user} onLogout={logout} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>
+  );
+}

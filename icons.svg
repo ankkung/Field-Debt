@@ -1,0 +1,31 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api.js';
+
+export default function Profile({ user, onLogout }) {
+  const [stats, setStats] = useState(null);
+  useEffect(() => { api.myStats().then(setStats).catch(() => setStats({ casesThisMonth: 0, distanceThisMonth: 0, teamRank: null })); }, []);
+  const initial = user.name?.trim()?.[0] || 'ก';
+
+  return (
+    <div style={{ padding: '16px 18px 100px', animation: 'fcp-rise .25s ease' }}>
+      <div style={{ background: 'linear-gradient(120deg,var(--kbao-green-700),var(--kbao-green))', borderRadius: 20, padding: 22, color: '#fff', display: 'flex', alignItems: 'center', gap: 16, boxShadow: 'var(--shadow-lift)' }}>
+        <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(255,255,255,.25)', display: 'grid', placeItems: 'center', fontSize: 26, fontWeight: 700, fontFamily: 'var(--font-display)' }}>{initial}</div>
+        <div>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 20 }}>{user.name}</div>
+          <div style={{ fontSize: 13, opacity: .9 }}>รหัส {user.employeeCode} · {user.team}</div>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginTop: 14 }}>
+        <div style={{ background: '#fff', borderRadius: 14, padding: 14, textAlign: 'center', boxShadow: 'var(--shadow-soft)' }}><div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22, color: 'var(--kbao-green)' }}>{stats ? stats.casesThisMonth : '…'}</div><div style={{ fontSize: 11, color: 'var(--ink-500)' }}>เคสเดือนนี้</div></div>
+        <div style={{ background: '#fff', borderRadius: 14, padding: 14, textAlign: 'center', boxShadow: 'var(--shadow-soft)' }}><div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22, color: 'var(--ink-900)' }}>{stats ? stats.distanceThisMonth : '…'}</div><div style={{ fontSize: 11, color: 'var(--ink-500)' }}>กม.เดือนนี้</div></div>
+        <div style={{ background: '#fff', borderRadius: 14, padding: 14, textAlign: 'center', boxShadow: 'var(--shadow-soft)' }}><div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22, color: 'var(--warning)' }}>{stats?.teamRank ? `#${stats.teamRank}` : '—'}</div><div style={{ fontSize: 11, color: 'var(--ink-500)' }}>อันดับทีม</div></div>
+      </div>
+      <div style={{ background: '#fff', borderRadius: 16, marginTop: 14, boxShadow: 'var(--shadow-soft)', overflow: 'hidden' }}>
+        <div style={{ padding: '15px 18px', borderBottom: '1px solid var(--ink-100)', display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>การตั้งค่า GPS <span style={{ color: 'var(--ink-300)' }}>›</span></div>
+        <div style={{ padding: '15px 18px', borderBottom: '1px solid var(--ink-100)', display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>ข้อมูลออฟไลน์ <span style={{ color: 'var(--ink-300)' }}>›</span></div>
+        <div style={{ padding: '15px 18px', display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>ช่วยเหลือ <span style={{ color: 'var(--ink-300)' }}>›</span></div>
+      </div>
+      <button onClick={onLogout} className="fcp-tap" style={{ width: '100%', marginTop: 14, background: '#fff', color: 'var(--kbao-red)', border: '1px solid var(--kbao-red-soft)', borderRadius: 12, padding: 14, fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 15, cursor: 'pointer' }}>ออกจากระบบ</button>
+    </div>
+  );
+}

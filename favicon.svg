@@ -1,0 +1,280 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { getCurrentPosition } from '../useGeolocation.js';
+import CameraCapture from '../components/CameraCapture.jsx';
+import Spinner from '../components/Spinner.jsx';
+import { typePillStyle, payPillStyle } from '../design/tokens.js';
+
+const STEP_LABELS = ['ถ่ายรูป', 'อ่านค่า', 'ยืนยัน', 'GPS', 'ส่ง'];
+const CUST_TYPES = ['ผู้กู้', 'ผู้ค้ำประกัน', 'ผู้อ้างอิง'];
+const MET_TYPES = ['ผู้กู้', 'ผู้ค้ำประกัน', 'ผู้อ้างอิง', 'ไม่เจอใคร'];
+
+function nowTimeLabel() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} น.`;
+}
+function todayThai() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear() + 543}`;
+}
+
+function Stepper({ step }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 20 }}>
+      {STEP_LABELS.map((label, i) => {
+        const done = i < step, active = i === step;
+        const dotStyle = (active || done)
+          ? { background: 'var(--kbao-green)', color: '#fff' }
+          : { background: 'var(--ink-100)', color: 'var(--ink-400)' };
+        const labelColor = active ? 'var(--kbao-green-700)' : (done ? 'var(--kbao-green)' : 'var(--ink-400)');
+        return (
+          <div key={label} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
+            <div style={{ width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, ...dotStyle }}>{done ? '✓' : i + 1}</div>
+            <div style={{ fontSize: 9, textAlign: 'center', lineHeight: 1.1, color: labelColor }}>{label}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function VisitWizard({ tripId, onBack, onDone }) {
+  const [step, setStep] = useState(0);
+  const [docPhotoUrl, setDocPhotoUrl] = useState(null);
+  const [docPhotoFilename, setDocPhotoFilename] = useState(null);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [detectedContract, setDetectedContract] = useState(null);
+  const [gps, setGps] = useState(null);
+  const [gpsError, setGpsError] = useState('');
+  const [form, setForm] = useState({ contract: '', custType: 'ผู้กู้', met: '', pay: '', amount: '', note: '' });
+  const [extraPhotoFilename, setExtraPhotoFilename] = useState(null);
+  const [extraPhotoUrl, setExtraPhotoUrl] = useState(null);
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const objectUrlsRef = useRef([]);
+
+  useEffect(() => () => objectUrlsRef.current.forEach(URL.revokeObjectURL), []);
+
+  function setField(key, value) { setForm((f) => ({ ...f, [key]: value })); }
+
+  async function handleCaptureDoc(file) {
+    setStep(1);
+    setOcrLoading(true);
+    const url = URL.createObjectURL(file);
+    objectUrlsRef.current.push(url);
+    setDocPhotoUrl(url);
+
+    getCurrentPosition().then(setGps).catch((err) => setGpsError(err.message || 'ไม่สามารถระบุตำแหน่งได้'));
+
+    try {
+      const result = await api.ocrDocument(file);
+      setDocPhotoFilename(result.photo);
+      if (result.ok && result.contract) {
+        setDetectedContract(result.contract);
+        setField('contract', result.contract);
+      } else {
+        setDetectedContract(null);
+      }
+    } catch {
+      setDetectedContract(null);
+    } finally {
+      setOcrLoading(false);
+    }
+  }
+
+  async function handleExtraPhoto(file) {
+    const url = URL.createObjectURL(file);
+    objectUrlsRef.current.push(url);
+    setExtraPhotoUrl(url);
+    try {
+      const result = await api.uploadPhoto(file);
+      setExtraPhotoFilename(result.photo);
+    } catch { /* extra evidence upload is optional; ignore failure */ }
+  }
+
+  function goBack() {
+    if (step === 0) { onBack(); return; }
+    setStep((s) => s - 1);
+  }
+
+  const resultText = form.pay === 'ชำระ' ? `ชำระ ฿${form.amount || '0'}` : (form.pay === 'ไม่ชำระ' ? 'ไม่ชำระ' : 'ยังไม่ระบุ');
+
+  const canProceedStep2 = form.contract.trim() && form.met && form.pay && (form.pay !== 'ชำระ' || Number(form.amount) > 0);
+
+  async function submit() {
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const { visit } = await api.createVisit({
+        contract: form.contract.trim(), custType: form.custType, met: form.met, payResult: form.pay,
+        amount: form.pay === 'ชำระ' ? Number(form.amount) : undefined, note: form.note || undefined,
+        lat: gps?.lat, lng: gps?.lng, accuracy: gps?.accuracy,
+        docPhoto: docPhotoFilename, extraPhoto: extraPhotoFilename, tripId,
+      });
+      onDone(visit);
+    } catch (err) {
+      setSubmitError(err.data?.error === 'missing_contract' ? 'กรุณากรอกเลขที่สัญญา' : 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div style={{ padding: '14px 18px 40px', animation: 'fcp-rise .25s ease' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        <button onClick={goBack} className="fcp-tap" style={{ width: 38, height: 38, borderRadius: 11, border: '1px solid var(--ink-200)', background: '#fff', fontSize: 17, cursor: 'pointer' }}>←</button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{form.contract || 'การลงพื้นที่ใหม่'}</div>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-400)' }}>{form.contract || 'ยังไม่กรอกเลขที่สัญญา'}</div>
+        </div>
+      </div>
+
+      <Stepper step={step} />
+
+      {step === 0 && (
+        <div style={{ animation: 'fcp-rise .2s ease' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, marginBottom: 4 }}>ถ่ายรูปหลักฐาน</div>
+          <div style={{ fontSize: 13, color: 'var(--ink-500)', marginBottom: 14 }}>ถ่ายเอกสารสัญญา / หน้าบ้านลูกค้า เพื่อให้ระบบอ่านข้อมูล</div>
+          <CameraCapture icon="📄" hint="จัดเอกสารให้อยู่ในกรอบ" buttonLabel="📸 ถ่ายรูป" height={290} onCapture={handleCaptureDoc} />
+        </div>
+      )}
+
+      {step === 1 && (
+        <div style={{ animation: 'fcp-rise .2s ease' }}>
+          {ocrLoading ? (
+            <Spinner height={300} text="ระบบกำลังอ่านข้อมูลจากรูป…" sub="OCR · เลขที่สัญญา · วันเวลา · พิกัด" />
+          ) : (
+            <div>
+              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, marginBottom: 4 }}>ระบบอ่านค่าได้แล้ว</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-500)', marginBottom: 14 }}>ตรวจสอบข้อมูลที่อ่านได้อัตโนมัติ</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {[
+                  { label: 'เลขที่สัญญา', value: detectedContract || 'ไม่พบ — กรอกเองในขั้นถัดไป', auto: !!detectedContract },
+                  { label: 'วันที่', value: todayThai(), auto: true },
+                  { label: 'เวลา', value: nowTimeLabel(), auto: true },
+                  { label: 'พิกัด GPS', value: gps ? `${gps.lat.toFixed(4)}°N, ${gps.lng.toFixed(4)}°E` : (gpsError || 'กำลังค้นหา…'), auto: !!gps },
+                ].map((r) => (
+                  <div key={r.label} style={{ background: '#fff', borderRadius: 14, padding: '13px 15px', boxShadow: 'var(--shadow-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div><div style={{ fontSize: 11, color: 'var(--ink-500)' }}>{r.label}</div><div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 16, color: 'var(--ink-900)' }}>{r.value}</div></div>
+                    {r.auto && <span style={{ background: 'var(--kbao-green-100)', color: 'var(--kbao-green-700)', fontSize: 10, fontWeight: 700, padding: '3px 9px', borderRadius: 999 }}>✓ อ่านอัตโนมัติ</span>}
+                  </div>
+                ))}
+              </div>
+              <button onClick={() => setStep(2)} className="fcp-tap" style={{ width: '100%', marginTop: 18, background: 'var(--kbao-green)', color: '#fff', border: 'none', borderRadius: 14, padding: 16, fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 16, cursor: 'pointer', boxShadow: 'var(--shadow-lift)' }}>ถัดไป · ยืนยันข้อมูล</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {step === 2 && (
+        <div style={{ animation: 'fcp-rise .2s ease' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, marginBottom: 4 }}>กรอกข้อมูลการลงพื้นที่</div>
+          <div style={{ fontSize: 13, color: 'var(--ink-500)', marginBottom: 14 }}>พนักงานกรอก / แก้ไขข้อมูลด้วยตนเอง</div>
+          <div style={{ background: '#fff', borderRadius: 16, padding: 16, boxShadow: 'var(--shadow-soft)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>เลขที่สัญญา</label>
+              <input value={form.contract} onChange={(e) => setField('contract', e.target.value)} placeholder="เช่น CJ-6823-0091" style={{ width: '100%', border: '1px solid var(--ink-200)', borderRadius: 11, padding: '11px 13px', marginTop: 5, fontFamily: 'var(--font-mono)', fontSize: 15, color: 'var(--ink-900)', outline: 'none', boxSizing: 'border-box' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>ประเภทลูกค้า</label>
+              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                {CUST_TYPES.map((t) => <button key={t} onClick={() => setField('custType', t)} className="fcp-tap" style={typePillStyle(form.custType === t)}>{t}</button>)}
+              </div>
+            </div>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>พบใคร</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 6 }}>
+                {MET_TYPES.map((t) => <button key={t} onClick={() => setField('met', t)} className="fcp-tap" style={typePillStyle(form.met === t)}>{t}</button>)}
+              </div>
+            </div>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>ผลการติดตาม</label>
+              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                <button onClick={() => setField('pay', 'ชำระ')} className="fcp-tap" style={payPillStyle(form.pay === 'ชำระ', 'paid')}>✓ ชำระ</button>
+                <button onClick={() => setField('pay', 'ไม่ชำระ')} className="fcp-tap" style={payPillStyle(form.pay === 'ไม่ชำระ', 'unpaid')}>ไม่ชำระ</button>
+              </div>
+            </div>
+            {form.pay === 'ชำระ' && (
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>จำนวนเงินที่ชำระ (บาท)</label>
+                <input value={form.amount} onChange={(e) => setField('amount', e.target.value.replace(/[^0-9.]/g, ''))} inputMode="numeric" placeholder="0.00" style={{ width: '100%', border: '1px solid var(--kbao-green-400)', borderRadius: 11, padding: '11px 13px', marginTop: 5, fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 700, color: 'var(--kbao-green-700)', outline: 'none', boxSizing: 'border-box' }} />
+              </div>
+            )}
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>หมายเหตุ</label>
+              <textarea value={form.note} onChange={(e) => setField('note', e.target.value)} placeholder="รายละเอียดเพิ่มเติม…" style={{ width: '100%', border: '1px solid var(--ink-200)', borderRadius: 11, padding: '11px 13px', marginTop: 5, fontSize: 14, fontFamily: 'inherit', color: 'var(--ink-900)', outline: 'none', boxSizing: 'border-box', minHeight: 60, resize: 'none' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-700)' }}>รูปหลักฐานเพิ่มเติม</label>
+              <div style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center' }}>
+                {extraPhotoUrl
+                  ? <img src={extraPhotoUrl} alt="" style={{ width: 60, height: 60, borderRadius: 11, objectFit: 'cover' }} />
+                  : <div style={{ width: 60, height: 60, borderRadius: 11, background: 'var(--kbao-green-100)', display: 'grid', placeItems: 'center', fontSize: 11, color: 'var(--kbao-green-700)' }}>📄 1</div>}
+                <ExtraPhotoButton onCapture={handleExtraPhoto} />
+              </div>
+            </div>
+          </div>
+          {submitError && <div style={{ color: 'var(--kbao-red)', fontSize: 12, marginTop: 10 }}>{submitError}</div>}
+          <button onClick={() => setStep(3)} disabled={!canProceedStep2} className="fcp-tap" style={{ width: '100%', marginTop: 16, background: 'var(--kbao-green)', color: '#fff', border: 'none', borderRadius: 14, padding: 16, fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 16, cursor: 'pointer', boxShadow: 'var(--shadow-lift)', opacity: canProceedStep2 ? 1 : .5 }}>ถัดไป · บันทึกตำแหน่ง GPS</button>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div style={{ animation: 'fcp-rise .2s ease' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, marginBottom: 4 }}>บันทึกตำแหน่ง GPS</div>
+          <div style={{ fontSize: 13, color: 'var(--ink-500)', marginBottom: 14 }}>ระบบบันทึกพิกัดจริง ณ จุดที่ลงพื้นที่</div>
+          <div style={{ borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--shadow-soft)', position: 'relative', height: 230, background: 'linear-gradient(135deg,#dbe7df,#eef3ef)' }}>
+            <div style={{ position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(rgba(11,128,65,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(11,128,65,.08) 1px,transparent 1px)', backgroundSize: '30px 30px' }} />
+            <div style={{ position: 'absolute', top: '30%', left: '6%', right: '10%', height: 9, background: '#fff', borderRadius: 6, transform: 'rotate(-6deg)' }} />
+            <div style={{ position: 'absolute', top: '60%', left: 0, right: 0, height: 11, background: '#fff', borderRadius: 6, transform: 'rotate(3deg)' }} />
+            <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%,-50%)' }}>
+              <div style={{ width: 26, height: 26, background: 'var(--kbao-green)', border: '4px solid #fff', borderRadius: '50% 50% 50% 0', transform: 'rotate(-45deg)', boxShadow: '0 6px 12px rgba(0,0,0,.3)' }} />
+              <div style={{ position: 'absolute', top: 8, left: -14, width: 52, height: 52, borderRadius: '50%', background: 'var(--kbao-green)', opacity: .2, animation: 'fcp-pulse 1.6s ease infinite', zIndex: -1 }} />
+            </div>
+          </div>
+          <div style={{ background: '#fff', borderRadius: 14, padding: 14, boxShadow: 'var(--shadow-soft)', marginTop: 14, fontSize: 13, color: 'var(--ink-700)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}><span style={{ color: 'var(--ink-500)' }}>พิกัด</span><span style={{ fontFamily: 'var(--font-mono)' }}>{gps ? `${gps.lat.toFixed(4)}° N, ${gps.lng.toFixed(4)}° E` : (gpsError || 'กำลังค้นหา…')}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}><span style={{ color: 'var(--ink-500)' }}>ความแม่นยำ</span><span style={{ fontFamily: 'var(--font-mono)', color: 'var(--kbao-green-700)' }}>{gps ? `± ${Math.round(gps.accuracy)} ม.` : '—'}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}><span style={{ color: 'var(--ink-500)' }}>เวลา</span><span style={{ fontFamily: 'var(--font-mono)' }}>{nowTimeLabel()}</span></div>
+          </div>
+          <button onClick={() => setStep(4)} className="fcp-tap" style={{ width: '100%', marginTop: 16, background: 'var(--kbao-green)', color: '#fff', border: 'none', borderRadius: 14, padding: 16, fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 16, cursor: 'pointer', boxShadow: 'var(--shadow-lift)' }}>✓ ยืนยันตำแหน่ง · ไปสรุป</button>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div style={{ animation: 'fcp-rise .2s ease' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, marginBottom: 14 }}>ตรวจสอบก่อนส่ง</div>
+          <div style={{ background: '#fff', borderRadius: 16, padding: '6px 16px', boxShadow: 'var(--shadow-soft)' }}>
+            {[
+              { label: 'เลขที่สัญญา', value: form.contract || '—' },
+              { label: 'ประเภทลูกค้า', value: form.custType },
+              { label: 'พบใคร', value: form.met || '—' },
+              { label: 'ผลติดตาม', value: resultText },
+              { label: 'พิกัด GPS', value: gps ? `${gps.lat.toFixed(4)}°N, ${gps.lng.toFixed(4)}°E` : '—' },
+              { label: 'รูปหลักฐาน', value: extraPhotoFilename ? '2 รูป' : '1 รูป' },
+            ].map((r) => (
+              <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '11px 0', borderBottom: '1px solid var(--ink-100)', fontSize: 14 }}>
+                <span style={{ color: 'var(--ink-500)', flex: 'none' }}>{r.label}</span><span style={{ fontWeight: 600, textAlign: 'right' }}>{r.value}</span>
+              </div>
+            ))}
+          </div>
+          {submitError && <div style={{ color: 'var(--kbao-red)', fontSize: 12, marginTop: 10 }}>{submitError}</div>}
+          <button onClick={submit} disabled={submitting} className="fcp-tap" style={{ width: '100%', marginTop: 18, background: 'var(--kbao-green)', color: '#fff', border: 'none', borderRadius: 14, padding: 16, fontFamily: 'var(--font-th-desktop)', fontWeight: 700, fontSize: 16, cursor: 'pointer', boxShadow: 'var(--shadow-lift)', opacity: submitting ? .7 : 1 }}>
+            {submitting ? 'กำลังส่ง…' : '✓ ส่งข้อมูลการลงพื้นที่'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExtraPhotoButton({ onCapture }) {
+  const inputRef = useRef(null);
+  return (
+    <>
+      <input ref={inputRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onCapture(f); }} />
+      <div onClick={() => inputRef.current?.click()} style={{ width: 60, height: 60, borderRadius: 11, border: '2px dashed var(--ink-200)', display: 'grid', placeItems: 'center', fontSize: 22, color: 'var(--ink-300)', cursor: 'pointer' }}>＋</div>
+    </>
+  );
+}
